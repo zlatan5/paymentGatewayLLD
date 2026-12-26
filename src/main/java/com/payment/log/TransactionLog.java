@@ -1,7 +1,9 @@
 package com.payment.log;
 
+import com.payment.model.PaymentStatus;
 import com.payment.model.Transaction;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -10,6 +12,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * ConcurrentHashMap isliye ki kai worker threads ek saath save() karte hain.
  * Normal HashMap mein aisa karne par entries kho sakti hain.
+ *
+ * PRODUCTION: PostgreSQL table, transaction_id primary key ke saath.
  *
  * Dhyan do: thread-safe map double charge NAHI rokta. Key transactionId hai, aur
  * ek hi order ki do requests ki transactionId alag hoti hai, to dono save ho jaayengi.
@@ -26,5 +30,12 @@ public class TransactionLog {
     /** @return transaction, ya null agar id nahi mili */
     public Transaction findById(String id) {
         return transactions.get(id);
+    }
+
+    /** ReconciliationJob ke liye: jinka nateeja abhi pata nahi. */
+    public List<Transaction> findPending() {
+        return transactions.values().stream()
+                .filter(t -> t.getStatus() == PaymentStatus.PENDING)
+                .toList();
     }
 }

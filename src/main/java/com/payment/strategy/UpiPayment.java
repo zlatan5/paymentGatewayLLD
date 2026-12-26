@@ -1,24 +1,33 @@
 package com.payment.strategy;
 
-import com.payment.model.Order;
+import com.payment.gateway.ChargeRequest;
+import com.payment.gateway.PaymentGateway;
 import com.payment.model.PaymentStatus;
+import com.payment.model.Transaction;
 
 import java.math.BigDecimal;
 
 /**
- * UPI se payment. Asli flow mein user apne UPI app mein PIN daal kar approve karta hai.
- * Yahan demo ke liye per-transaction limit rakhi hai.
+ * UPI se payment. Demo ke liye per-transaction limit rakhi hai.
+ *
+ * PRODUCTION: user apne app mein PIN daalta hai, isliye gateway pehle PENDING lautata hai
+ * aur final jawab baad mein webhook se aata hai.
  */
 public class UpiPayment implements PaymentStrategy {
 
     private static final BigDecimal UPI_LIMIT = new BigDecimal("100000");
 
-    @Override
-    public PaymentStatus pay(Order order) {
-        SimulatedDelay.of(200);
+    private final PaymentGateway gateway; // interface, StripeGateway nahi
 
-        return order.amount().compareTo(UPI_LIMIT) <= 0
-                ? PaymentStatus.SUCCESS
-                : PaymentStatus.FAILED;
+    public UpiPayment(PaymentGateway gateway) {
+        this.gateway = gateway;
+    }
+
+    @Override
+    public PaymentStatus pay(Transaction transaction) {
+        if (transaction.getAmount().compareTo(UPI_LIMIT) > 0) {
+            return PaymentStatus.FAILED; // gateway tak gaye hi nahi, paisa nahi kata
+        }
+        return gateway.charge(ChargeRequest.from(transaction));
     }
 }

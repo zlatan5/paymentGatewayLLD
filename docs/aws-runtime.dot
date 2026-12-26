@@ -1,0 +1,29 @@
+// Render with: neato -n2 -Tpng aws-runtime.dot -o aws-runtime.png
+digraph G{ dpi=120; bgcolor=white; outputorder=nodesfirst; splines=line; pad=0.3;
+node[shape=box,style="filled,rounded",fontname="Helvetica",fontsize=13,margin="0.15,0.1",fillcolor="white",color="#6B7280"];
+edge[fontname="Helvetica",fontsize=12,color="#374151"];
+VPC[pos="640,300",width=10.6,height=6.7,fixedsize=true,label="",fillcolor="#F8FAFC",color="#7C3AED",penwidth=2];
+PUB[pos="370,300",width=2.4,height=5.4,fixedsize=true,label="",fillcolor="#ECFDF5",color="#15803D"];
+EKS[pos="650,300",width=3.7,height=5.4,fixedsize=true,label="",fillcolor="#FFF7ED",color="#C2410C",penwidth=2];
+DAT[pos="915,300",width=2.5,height=5.4,fixedsize=true,label="",fillcolor="#EFF6FF",color="#1D4ED8"];
+APP[pos="60,410",label="Web / mobile app"];
+R53[pos="60,520",label="Route 53\n(DNS)"];
+STR[pos="60,130",label="Stripe",fillcolor="#E0E7FF",color="#4338CA"];
+ALB[pos="370,410",label="Load balancer (ALB)\nHTTPS + WAF"];
+NAT[pos="370,130",label="NAT gateway"];
+P1[pos="650,430",label="Payment pod\nzone A"];
+P2[pos="650,350",label="Payment pod\nzone B"];
+CJ[pos="650,140",label="Reconciliation\nCronJob"];
+DB[pos="915,410",label="RDS PostgreSQL\nMulti-AZ"];
+MSK[pos="915,240",label="MSK (Kafka)\npayment events"];
+OTH[pos="650,240",label="Order, notification\nservices"];
+SEC[pos="560,-10",label="Secrets Manager\nStripe key, DB password"];
+CW[pos="760,-10",label="CloudWatch\nlogs, metrics, alarms"];
+IAM[pos="370,-10",label="IAM role per pod\n(EKS Pod Identity)"];
+APP->R53[style=dashed]; APP->ALB; STR->ALB; ALB->P1; ALB->P2; P1->DB; P2->DB; P2->MSK; MSK->OTH; P2->NAT; CJ->NAT[style=dotted]; CJ->DB[style=dotted]; NAT->STR; EKS->SEC; EKS->CW; EKS->IAM[style=dashed];
+node[shape=plaintext,style="",fontsize=12,margin=0,height=0,width=0];
+a[pos="640,525",label="VPC",fontname="Helvetica-Bold",fontsize=15];
+b[pos="370,480",label="Public subnets",fontname="Helvetica-Bold"]; c[pos="650,480",label="EKS cluster, private subnets",fontname="Helvetica-Bold"]; d[pos="915,480",label="Private data",fontname="Helvetica-Bold"];
+t1[pos="205,424",label="1. pay"]; t0[pos="98,465",label="look up"];
+t2[pos="490,436",label="2. route"]; t3[pos="765,436",label="3. save"]; t5[pos="205,144",label="4. charge"]; t4[pos="165,295",label="5. webhook"]; t6[pos="765,320",label="6. event"];
+}

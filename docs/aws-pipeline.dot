@@ -1,0 +1,19 @@
+// Render with: neato -n2 -Tpng aws-pipeline.dot -o aws-pipeline.png
+digraph G{ dpi=120; bgcolor=white; outputorder=nodesfirst; splines=line; pad=0.3;
+node[shape=box,style="filled,rounded",fontname="Helvetica",fontsize=13,margin="0.15,0.1",fillcolor="white",color="#6B7280"];
+edge[fontname="Helvetica",fontsize=12,color="#374151"];
+CI[pos="750,300",width=11.6,height=1.7,fixedsize=true,label="",fillcolor="#F8FAFC",color="#6B7280"];
+AWS[pos="750,45",width=11.6,height=3.75,fixedsize=true,label="",fillcolor="#FFF7ED",color="#C2410C",penwidth=2];
+DEV[pos="-20,290",label="Developer"]; GH[pos="170,290",label="GitHub\nmain branch"];
+T[pos="410,290",label="Test\nmvn test"]; B[pos="570,290",label="Build JAR and\nDocker image"]; S[pos="735,290",label="Scan image"]; P[pos="890,290",label="Push image"]; D[pos="1070,290",label="Deploy\nnew version tag"];
+ECR[pos="890,100",label="ECR\nimage registry"];
+EKS[pos="1070,100",label="EKS\nstaging, then prod"];
+POD[pos="1070,0",label="New pods start,\nhealth check"];
+LB[pos="800,0",label="ALB sends traffic\nto new pods"];
+OLD[pos="510,0",label="Old pods stop\nafter finishing payments"];
+RB[pos="800,-62",label="Unhealthy: old pods keep serving",fontsize=12,margin="0.1,0.05",fillcolor="#FEE2E2",color="#B91C1C"];
+DEV->GH; GH->T; T->B; B->S; S->P; P->D; P->ECR; D->EKS; EKS->ECR; EKS->POD; POD->LB; LB->OLD; POD->RB[style=dashed];
+node[shape=plaintext,style="",fontsize=12,margin=0,height=0,width=0];
+a[pos="750,345",label="GitHub Actions (short-lived AWS login with OIDC)",fontname="Helvetica-Bold",fontsize=14]; b[pos="600,155",label="AWS account",fontname="Helvetica-Bold",fontsize=14];
+t1[pos="70,304",label="1. push"]; t2[pos="275,304",label="2. trigger"]; t3[pos="855,205",label="3. push"]; t4[pos="1108,205",label="4. deploy"]; t5[pos="977,114",label="5. pull"]; t6[pos="1110,50",label="6. roll out"]; t7[pos="935,14",label="7. healthy"]; t8[pos="665,14",label="8. drain"];
+}

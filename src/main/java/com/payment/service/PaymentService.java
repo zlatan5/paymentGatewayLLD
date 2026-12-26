@@ -12,7 +12,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -25,11 +24,12 @@ import java.util.logging.Logger;
  *             3. executor ko kaam do, CompletableFuture turant lautao
  *        -> process()                    [pool ka worker thread]
  *             4. PENDING transaction save
- *             5. strategy.pay(order)
- *             6. SUCCESS / FAILED update
- *        -> finish()                     [wahi worker thread]
- *             7. FAILED ho to order ko retry ke liye chhod do
- *             8. future complete, caller ka thenAccept() chalta hai
+ *             5. strategy.pay() -> RetryingGateway -> StripeGateway
+ *             6. settle(): SUCCESS / FAILED likho, FAILED ho to order ko retry ke liye chhodo
+ *             7. future complete, caller ka thenAccept() chalta hai
+ *
+ * Gateway ka jawab na aaye to transaction PENDING rehta hai aur baad mein
+ *   ReconciliationJob.run() -> settle()
  */
 public class PaymentService {
 
@@ -43,6 +43,12 @@ public class PaymentService {
      * orderId -> us order ka payment. Double charge yahi map rokta hai.
      * TransactionLog se ye kaam nahi hota, kyunki uski key transactionId hai
      * aur har request ki transactionId nayi hoti hai.
+     *
+     * Idempotency do jagah hai: yahan ek order par do attempts nahi bante, aur
+     * ChargeRequest ki key se ek attempt ke retries mein paisa do baar nahi katta.
+     *
+     * PRODUCTION: ye map ek hi server ki memory mein hai. Do pods hon to dono ka apna map hoga,
+     * isliye database mein unique constraint chahiye.
      */
     private final Map<String, CompletableFuture<Transaction>> paymentsByOrder = new ConcurrentHashMap<>();
 
@@ -88,9 +94,15 @@ public class PaymentService {
             // Agla step: process(), lekin worker thread par. Apna executor dena zaroori hai,
             // warna kaam JVM ke common pool par jaata hai.
             CompletableFuture.supplyAsync(() -> process(order, method, strategy), executor)
-                    .whenComplete((transaction, error) -> finish(order, payment, transaction, error));
+                    .whenComplete((transaction, error) -> {
+                        if (error != null) {
+                            payment.completeExceptionally(error);
+                        } else {
+                            payment.complete(transaction);
+                        }
+                    });
         } catch (RejectedExecutionException e) {
-            // Pool band hai, payment shuru hi nahi hua. Order ko atka mat chhodo.
+            // Pool band hai ya uski queue bhar gayi. Payment shuru hi nahi hua. Order ko atka mat chhodo.
             paymentsByOrder.remove(order.orderId(), payment);
             payment.completeExceptionally(e);
             throw e;
@@ -98,20 +110,6 @@ public class PaymentService {
 
         // copy() isliye ki ek caller cancel() kare to doosre caller ka future na bigde
         return payment.copy();
-    }
-
-    private void finish(Order order, CompletableFuture<Transaction> payment,
-                        Transaction transaction, Throwable error) {
-        if (error != null) {
-            payment.completeExceptionally(error);
-            return;
-        }
-        if (transaction.getStatus() == PaymentStatus.FAILED) {
-            // Saaf mana hua, paisa nahi kata. User dobara try kar sakta hai.
-            // complete() se PEHLE remove, taaki result milte hi retry kaam kare.
-            paymentsByOrder.remove(order.orderId(), payment);
-        }
-        payment.complete(transaction);
     }
 
     /** Ye method worker thread par chalta hai. */
@@ -125,27 +123,54 @@ public class PaymentService {
         PaymentStatus result;
         try {
             // Polymorphism: strategy CardPayment hai ya UpiPayment, yahan pata nahi hota
-            result = strategy.pay(order);
+            result = strategy.pay(transaction);
         } catch (RuntimeException e) {
             // Exception ka matlab "fail" nahi, "pata nahi" hai: timeout se pehle paisa kat
             // chuka ho sakta hai. FAILED karte to retry khul jaata aur double charge ho
             // sakta tha. Isliye PENDING rehne do, jab tak gateway se verify na ho.
-            LOGGER.log(Level.WARNING, "Outcome unknown for order=" + order.orderId(), e);
+            LOGGER.warning("Unknown   order=" + order.orderId() + " stays PENDING: " + e);
             return transaction;
         }
 
-        // Map mein isi object ka reference hai, isliye dobara save() nahi chahiye
-        transaction.updateStatus(result);
+        settle(transaction.getTransactionId(), result);
+        return transaction;
+    }
+
+    /**
+     * Final nateeja likhne ki EK hi jagah, chahe wo gateway ke jawab se aaye ya
+     * ReconciliationJob se. Webhook handler bhi yahin aayega.
+     * Wahi nateeja do baar aaye to doosri baar kuch nahi hota.
+     */
+    public void settle(String transactionId, PaymentStatus result) {
+        Transaction transaction = find(transactionId);
+        if (result == PaymentStatus.PENDING) {
+            return; // gateway khud abhi wait kar raha hai
+        }
+        if (!transaction.complete(result)) {
+            if (transaction.getStatus() != result) {
+                // Paise ka record chupchaap nahi badalte. Insaan ko dekhna hoga.
+                LOGGER.severe("Conflict  txn=" + transactionId + " is " + transaction.getStatus()
+                        + " but gateway says " + result);
+            }
+            return;
+        }
         logStatus(transaction);
-        return transaction; // yahi object finish() ko milta hai
+        if (result == PaymentStatus.FAILED) {
+            // Saaf mana hua, paisa nahi kata. User dobara try kar sakta hai.
+            paymentsByOrder.remove(transaction.getOrderId());
+        }
     }
 
     public PaymentStatus getStatus(String transactionId) {
+        return find(transactionId).getStatus();
+    }
+
+    private Transaction find(String transactionId) {
         Transaction transaction = log.findById(transactionId);
         if (transaction == null) {
             throw new IllegalArgumentException("Unknown transaction: " + transactionId);
         }
-        return transaction.getStatus();
+        return transaction;
     }
 
     private void logStatus(Transaction t) {

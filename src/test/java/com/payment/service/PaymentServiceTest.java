@@ -1,5 +1,6 @@
 package com.payment.service;
 
+import com.payment.gateway.StripeGateway;
 import com.payment.log.TransactionLog;
 import com.payment.model.Order;
 import com.payment.model.PaymentMethod;
@@ -42,9 +43,9 @@ class PaymentServiceTest {
     @Test
     void eachMethodSucceedsWithinItsLimitAndFailsAboveIt() throws Exception {
         PaymentService service = service(Map.of(
-                PaymentMethod.CARD, new CardPayment(),
-                PaymentMethod.UPI, new UpiPayment(),
-                PaymentMethod.WALLET, new WalletPayment()));
+                PaymentMethod.CARD, new CardPayment(new StripeGateway()),
+                PaymentMethod.UPI, new UpiPayment(new StripeGateway()),
+                PaymentMethod.WALLET, new WalletPayment(new StripeGateway())));
 
         assertEquals(PaymentStatus.SUCCESS, pay(service, "A", PaymentMethod.CARD, "200000"));
         assertEquals(PaymentStatus.FAILED, pay(service, "B", PaymentMethod.CARD, "200001"));
@@ -180,7 +181,7 @@ class PaymentServiceTest {
 
     @Test
     void rejectsUnsupportedMethodUnknownIdAndBadAmount() {
-        PaymentService service = service(Map.of(PaymentMethod.CARD, new CardPayment()));
+        PaymentService service = service(Map.of(PaymentMethod.CARD, new CardPayment(new StripeGateway())));
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.initiatePayment(order("ORD-1", "10"), PaymentMethod.UPI));

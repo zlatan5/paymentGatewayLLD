@@ -1,24 +1,33 @@
 package com.payment.strategy;
 
-import com.payment.model.Order;
+import com.payment.gateway.ChargeRequest;
+import com.payment.gateway.PaymentGateway;
 import com.payment.model.PaymentStatus;
+import com.payment.model.Transaction;
 
 import java.math.BigDecimal;
 
 /**
  * Wallet se payment. Demo mein har payment ke liye 5000 ka fixed balance maana hai.
- * Balance ghat-ta nahi hai; asli wallet mein check aur debit ek atomic step hona chahiye.
+ *
+ * PRODUCTION: balance check aur debit ek hi atomic step hona chahiye, warna do payments
+ * saath mein wahi balance kharch kar sakti hain.
  */
 public class WalletPayment implements PaymentStrategy {
 
     private static final BigDecimal WALLET_BALANCE = new BigDecimal("5000");
 
-    @Override
-    public PaymentStatus pay(Order order) {
-        SimulatedDelay.of(100);
+    private final PaymentGateway gateway; // interface, StripeGateway nahi
 
-        return order.amount().compareTo(WALLET_BALANCE) <= 0
-                ? PaymentStatus.SUCCESS
-                : PaymentStatus.FAILED;
+    public WalletPayment(PaymentGateway gateway) {
+        this.gateway = gateway;
+    }
+
+    @Override
+    public PaymentStatus pay(Transaction transaction) {
+        if (transaction.getAmount().compareTo(WALLET_BALANCE) > 0) {
+            return PaymentStatus.FAILED; // gateway tak gaye hi nahi, paisa nahi kata
+        }
+        return gateway.charge(ChargeRequest.from(transaction));
     }
 }

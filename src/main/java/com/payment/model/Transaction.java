@@ -3,6 +3,7 @@ package com.payment.model;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Ek payment attempt ka record.
@@ -20,10 +21,10 @@ public class Transaction {
     private final Instant createdAt;
 
     /**
-     * Sirf yahi field badalta hai. Isse worker thread likhta hai aur caller ka
-     * thread padhta hai. volatile ke bina caller ko purana PENDING dikh sakta hai.
+     * Sirf yahi badalta hai. Ise teen jagah se likha ja sakta hai: worker thread,
+     * ReconciliationJob, aur aage chal kar webhook. Isliye AtomicReference.
      */
-    private volatile PaymentStatus status;
+    private final AtomicReference<PaymentStatus> status = new AtomicReference<>(PaymentStatus.PENDING);
 
     public Transaction(Order order, PaymentMethod method) {
         this.transactionId = UUID.randomUUID().toString();
@@ -31,11 +32,22 @@ public class Transaction {
         this.amount = order.amount();
         this.method = method;
         this.createdAt = Instant.now();
-        this.status = PaymentStatus.PENDING; // har transaction yahin se shuru hota hai
     }
 
-    public void updateStatus(PaymentStatus newStatus) {
-        this.status = newStatus;
+    /**
+     * Chhota state machine: sirf PENDING -> SUCCESS ya PENDING -> FAILED.
+     * compareAndSet atomic hai, to do threads saath aayein to ek hi jeetega.
+     *
+     * PRODUCTION: yahi kaam database mein
+     * UPDATE ... SET status = ? WHERE id = ? AND status = 'PENDING'
+     *
+     * @return true agar isi call ne status badla
+     */
+    public boolean complete(PaymentStatus finalStatus) {
+        if (finalStatus == PaymentStatus.PENDING) {
+            throw new IllegalArgumentException("PENDING is not a final status");
+        }
+        return status.compareAndSet(PaymentStatus.PENDING, finalStatus);
     }
 
     public String getTransactionId() {
@@ -55,7 +67,7 @@ public class Transaction {
     }
 
     public PaymentStatus getStatus() {
-        return status;
+        return status.get();
     }
 
     public Instant getCreatedAt() {

@@ -1,0 +1,32 @@
+digraph G{ rankdir=TB; nodesep=0.5; ranksep=0.8; dpi=130; bgcolor=white;
+node[shape=record,fontname="Helvetica",fontsize=11,style=filled,fillcolor="#F5F8FF",color="#3B5BA9"];
+edge[fontname="Helvetica",fontsize=10,color="#444444"];
+PS[label="{PaymentService|- strategies: Map\<PaymentMethod, PaymentStrategy\>\l- log: TransactionLog\l- executor: ExecutorService\l- paymentsByOrder: ConcurrentHashMap\<String, CompletableFuture\<Transaction\>\>\l|+ initiatePayment(Order, PaymentMethod): CompletableFuture\<Transaction\>\l+ settle(transactionId, PaymentStatus): void   (new)\l+ getStatus(transactionId): PaymentStatus\l}"];
+ST[fillcolor="#FFF4DC",label="{«interface»\nPaymentStrategy|+ pay(Transaction): PaymentStatus\l}"];
+C[label="{CardPayment|- gateway: PaymentGateway\l|+ pay(Transaction): PaymentStatus\l}"];
+U[label="{UpiPayment|- gateway: PaymentGateway\l|+ pay(Transaction): PaymentStatus\l}"];
+W[label="{WalletPayment|- gateway: PaymentGateway\l|+ pay(Transaction): PaymentStatus\l}"];
+L[label="{TransactionLog|- transactions: ConcurrentHashMap\<String, Transaction\>\l|+ save(Transaction): void\l+ findById(id): Transaction\l+ findPending(): List\<Transaction\>   (new)\l}"];
+T[label="{Transaction|- transactionId: String\l- orderId: String\l- amount: BigDecimal\l- method: PaymentMethod\l- status: PaymentStatus\l- createdAt: Instant\l|+ complete(PaymentStatus): boolean   (new)\l}"];
+O[label="{Order|- orderId: String\l- userId: String\l- amount: BigDecimal\l}"];
+S[fillcolor="#E9F7EC",label="{«enum»\nPaymentStatus|PENDING\lSUCCESS\lFAILED\l}"];
+M[fillcolor="#E9F7EC",label="{«enum»\nPaymentMethod|CARD\lUPI\lWALLET\l}"];
+PS->ST[dir=both,arrowtail=odiamond,arrowhead=vee,label=" selects 1..*"];
+PS->L[dir=both,arrowtail=diamond,arrowhead=vee,label=" owns"];
+PS->O[style=dashed,arrowhead=vee,label=" uses"];
+ST->C[dir=back,arrowtail=onormal,style=dashed]; ST->U[dir=back,arrowtail=onormal,style=dashed]; ST->W[dir=back,arrowtail=onormal,style=dashed];
+L->T[dir=both,arrowtail=odiamond,arrowhead=vee,label=" stores 0..*"];
+T->S[arrowhead=vee]; T->M[arrowhead=vee];
+
+node[penwidth=2.5,color="#C2410C"];
+G[fillcolor="#FFF4DC",label="{«interface»\nPaymentGateway|+ charge(ChargeRequest): PaymentStatus\l+ findStatus(key): Optional\<PaymentStatus\>\l}"];
+SG[label="{StripeGateway\n(simulated)|- resultsByKey: Map\<String, PaymentStatus\>\l}"];
+RG[label="{RetryingGateway\n(decorator)|- delegate: PaymentGateway\l- maxAttempts: int\l- baseDelayMillis: long\l}"];
+CR[label="{ChargeRequest|- idempotencyKey: String\l- orderId: String\l- amount: BigDecimal\l- method: PaymentMethod\l}"];
+RJ[label="{ReconciliationJob|- minimumAge: Duration\l|+ run(): void\l}"];
+C->G[arrowhead=vee]; U->G[arrowhead=vee,label=" charge"]; W->G[arrowhead=vee];
+G->SG[dir=back,arrowtail=onormal,style=dashed]; G->RG[dir=back,arrowtail=onormal,style=dashed];
+RG->G[arrowhead=vee,arrowtail=odiamond,dir=both,label=" wraps",constraint=false];
+G->CR[style=dashed,arrowhead=vee,label=" uses"];
+RJ->PS[arrowhead=vee,label=" settle"]; RJ->L[arrowhead=vee,label=" findPending"]; RJ->G[arrowhead=vee,label=" findStatus"];
+}
