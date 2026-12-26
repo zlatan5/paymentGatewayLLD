@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * Dhyan do: thread-safe map double charge NAHI rokta. Key transactionId hai, aur
  * ek hi order ki do requests ki transactionId alag hoti hai, to dono save ho jaayengi.
+ * Wo kaam PaymentService ka paymentsByOrder map karta hai.
  */
 public class TransactionLog {
 

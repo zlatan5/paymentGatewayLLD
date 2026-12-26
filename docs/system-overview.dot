@@ -1,0 +1,33 @@
+// Render with: neato -n2 -Tpng system-overview.dot -o system-overview.png
+digraph G{ dpi=120; bgcolor=white; outputorder=nodesfirst; splines=line; pad=0.3;
+node[shape=box,style="filled,rounded",fontname="Helvetica",fontsize=13,margin="0.15,0.1",fillcolor="white",color="#6B7280"];
+edge[fontname="Helvetica",fontsize=12,color="#374151"];
+BOX[pos="690,320",width=8.2,height=4.6,fixedsize=true,label="",fontname="Helvetica-Bold",fontsize=15,fillcolor="#FFF7ED",color="#C2410C",penwidth=2.5];
+APP[pos="-30,320",label="Web / mobile app"];
+API[pos="210,320",label="API gateway\n(auth, rate limit)"];
+ORD[pos="210,60",label="Order service"];
+K[pos="480,60",label="Kafka\npayment events"];
+NOT[pos="480,-50",label="Notification service"];
+PS[pos="480,320",label="PaymentService\n+ duplicate check",fillcolor="#DCFCE7",color="#15803D"];
+ST[pos="690,320",label="PaymentStrategy\nCard / UPI / Wallet",fillcolor="#DCFCE7",color="#15803D"];
+GW[pos="900,320",label="PaymentGateway\nStripe adapter",style="filled,rounded,dashed"];
+WH[pos="900,420",label="Webhook handler",style="filled,rounded,dashed"];
+REC[pos="900,210",label="Reconciliation job",style="filled,rounded,dashed"];
+DB[pos="760,50",label="PostgreSQL transactions\n(in memory today)",shape=cylinder,style="filled,dashed"];
+STR[pos="1170,320",label="Stripe\n(external gateway)",fillcolor="#E0E7FF",color="#4338CA"];
+BK[pos="1170,170",label="Banks, card\nnetworks, UPI",fillcolor="#E0E7FF",color="#4338CA"];
+APP->API[xlabel="",label=""]; API->ORD; API->PS; PS->ST; ST->GW; GW->STR; STR->BK; STR->WH; WH->PS; PS->DB; PS->K; K->ORD; K->NOT; REC->STR; REC->DB;
+node[shape=plaintext,style="",fontsize=12,margin=0,height=0,width=0];
+tt[pos="690,466",label="PAYMENT SERVICE (see class diagram v2)",fontname="Helvetica-Bold",fontsize=15];
+t1[pos="92,334",label="1. checkout"]; t2[pos="160,190",label="2. create order"]; t3[pos="338,334",label="3. pay"];
+t4[pos="584,334",label="4. pick"]; t5[pos="797,334",label="5. charge"]; t6[pos="1035,334",label="6. API call"];
+t10b[pos="428,122",label="10. paid / failed"];
+t7[pos="1222,245",label="7. move money"]; t8[pos="1060,396",label="8. final result"]; t9[pos="660,392",label="9. update status"];
+ts[pos="650,215",label="save status"]; t11[pos="345,74",label="11. mark paid"]; t12[pos="520,8",label="12. receipt"];
+tr[pos="1062,245",label="compare daily"];
+node[shape=box,style="filled,rounded",fontsize=12,margin="0.12,0.07",fillcolor="white",color="#6B7280"];
+l1[pos="0,540",label="In the code today",fillcolor="#DCFCE7",color="#15803D"];
+l2[pos="180,540",label="Needed for production",style="filled,rounded,dashed"];
+l3[pos="360,540",label="Outside our system",fillcolor="#E0E7FF",color="#4338CA"];
+l4[pos="530,540",label="Our other services"];
+}

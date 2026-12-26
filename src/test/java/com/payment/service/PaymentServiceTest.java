@@ -23,6 +23,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -45,12 +46,12 @@ class PaymentServiceTest {
                 PaymentMethod.UPI, new UpiPayment(),
                 PaymentMethod.WALLET, new WalletPayment()));
 
-        assertEquals(PaymentStatus.SUCCESS, pay(service, PaymentMethod.CARD, "200000"));
-        assertEquals(PaymentStatus.FAILED, pay(service, PaymentMethod.CARD, "200001"));
-        assertEquals(PaymentStatus.SUCCESS, pay(service, PaymentMethod.UPI, "100000"));
-        assertEquals(PaymentStatus.FAILED, pay(service, PaymentMethod.UPI, "100001"));
-        assertEquals(PaymentStatus.SUCCESS, pay(service, PaymentMethod.WALLET, "5000"));
-        assertEquals(PaymentStatus.FAILED, pay(service, PaymentMethod.WALLET, "5001"));
+        assertEquals(PaymentStatus.SUCCESS, pay(service, "A", PaymentMethod.CARD, "200000"));
+        assertEquals(PaymentStatus.FAILED, pay(service, "B", PaymentMethod.CARD, "200001"));
+        assertEquals(PaymentStatus.SUCCESS, pay(service, "C", PaymentMethod.UPI, "100000"));
+        assertEquals(PaymentStatus.FAILED, pay(service, "D", PaymentMethod.UPI, "100001"));
+        assertEquals(PaymentStatus.SUCCESS, pay(service, "E", PaymentMethod.WALLET, "5000"));
+        assertEquals(PaymentStatus.FAILED, pay(service, "F", PaymentMethod.WALLET, "5001"));
     }
 
     @Test
@@ -107,12 +108,74 @@ class PaymentServiceTest {
     }
 
     @Test
-    void strategyExceptionEndsAsFailed() throws Exception {
+    void sameOrderIsChargedOnceEvenWhenRequestsRace() throws Exception {
+        AtomicInteger charges = new AtomicInteger();
         PaymentService service = service(Map.of(PaymentMethod.CARD, order -> {
-            throw new IllegalStateException("bank down");
+            charges.incrementAndGet();
+            return PaymentStatus.SUCCESS;
         }));
 
-        assertEquals(PaymentStatus.FAILED, pay(service, PaymentMethod.CARD, "10"));
+        int callers = 50;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService callerPool = Executors.newFixedThreadPool(callers);
+        try {
+            List<Future<Transaction>> results = new ArrayList<>();
+            for (int i = 0; i < callers; i++) {
+                results.add(callerPool.submit(() -> {
+                    await(start);
+                    return service.initiatePayment(order("ORD-1", "10"), PaymentMethod.CARD)
+                            .get(5, TimeUnit.SECONDS);
+                }));
+            }
+            start.countDown();
+
+            Set<String> ids = new HashSet<>();
+            for (Future<Transaction> result : results) {
+                ids.add(result.get(10, TimeUnit.SECONDS).getTransactionId());
+            }
+            assertEquals(1, charges.get());
+            assertEquals(1, ids.size());
+        } finally {
+            callerPool.shutdownNow();
+        }
+    }
+
+    @Test
+    void failedOrderCanBeRetriedWithAnotherMethod() throws Exception {
+        PaymentService service = service(Map.of(
+                PaymentMethod.WALLET, order -> PaymentStatus.FAILED,
+                PaymentMethod.CARD, order -> PaymentStatus.SUCCESS));
+
+        assertEquals(PaymentStatus.FAILED, pay(service, PaymentMethod.WALLET, "10"));
+        assertEquals(PaymentStatus.SUCCESS, pay(service, PaymentMethod.CARD, "10"));
+    }
+
+    @Test
+    void unknownOutcomeStaysPendingAndIsNotChargedAgain() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        PaymentService service = service(Map.of(PaymentMethod.CARD, order -> {
+            calls.incrementAndGet();
+            throw new IllegalStateException("gateway timeout");
+        }));
+
+        assertEquals(PaymentStatus.PENDING, pay(service, PaymentMethod.CARD, "10"));
+        assertEquals(PaymentStatus.PENDING, pay(service, PaymentMethod.CARD, "10"));
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void oneCallerCancellingDoesNotAffectAnother() throws Exception {
+        CountDownLatch bankReplies = new CountDownLatch(1);
+        PaymentService service = service(Map.of(PaymentMethod.UPI, order -> {
+            await(bankReplies);
+            return PaymentStatus.SUCCESS;
+        }));
+
+        service.initiatePayment(order("ORD-1", "10"), PaymentMethod.UPI).cancel(true);
+        Future<Transaction> second = service.initiatePayment(order("ORD-1", "10"), PaymentMethod.UPI);
+        bankReplies.countDown();
+
+        assertEquals(PaymentStatus.SUCCESS, second.get(5, TimeUnit.SECONDS).getStatus());
     }
 
     @Test
@@ -130,7 +193,12 @@ class PaymentServiceTest {
     }
 
     private static PaymentStatus pay(PaymentService service, PaymentMethod method, String amount) throws Exception {
-        return service.initiatePayment(order("ORD-1", amount), method).get(5, TimeUnit.SECONDS).getStatus();
+        return pay(service, "ORD-1", method, amount);
+    }
+
+    private static PaymentStatus pay(PaymentService service, String orderId, PaymentMethod method, String amount)
+            throws Exception {
+        return service.initiatePayment(order(orderId, amount), method).get(5, TimeUnit.SECONDS).getStatus();
     }
 
     private static Order order(String id, String amount) {

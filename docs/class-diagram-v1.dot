@@ -1,0 +1,20 @@
+digraph G{ rankdir=TB; nodesep=0.5; ranksep=0.8; dpi=130; bgcolor=white;
+node[shape=record,fontname="Helvetica",fontsize=11,style=filled,fillcolor="#F5F8FF",color="#3B5BA9"];
+edge[fontname="Helvetica",fontsize=10,color="#444444"];
+PS[label="{PaymentService|- strategies: Map\<PaymentMethod, PaymentStrategy\>\l- log: TransactionLog\l- executor: ExecutorService\l|+ initiatePayment(Order, PaymentMethod): Future\<Transaction\>\l+ getStatus(transactionId): PaymentStatus\l}"];
+ST[fillcolor="#FFF4DC",label="{«interface»\nPaymentStrategy|+ pay(Order): PaymentStatus\l}"];
+C[label="{CardPayment|+ pay(Order): PaymentStatus\l}"];
+U[label="{UpiPayment|+ pay(Order): PaymentStatus\l}"];
+W[label="{WalletPayment|+ pay(Order): PaymentStatus\l}"];
+L[label="{TransactionLog|- transactions: ConcurrentHashMap\<String, Transaction\>\l|+ save(Transaction): void\l+ findById(id): Transaction\l}"];
+T[label="{Transaction|- transactionId: String\l- orderId: String\l- amount: BigDecimal\l- method: PaymentMethod\l- status: PaymentStatus\l- createdAt: Instant\l}"];
+O[label="{Order|- orderId: String\l- userId: String\l- amount: BigDecimal\l}"];
+S[fillcolor="#E9F7EC",label="{«enum»\nPaymentStatus|PENDING\lSUCCESS\lFAILED\l}"];
+M[fillcolor="#E9F7EC",label="{«enum»\nPaymentMethod|CARD\lUPI\lWALLET\l}"];
+PS->ST[dir=both,arrowtail=odiamond,arrowhead=vee,label=" selects 1..*"];
+PS->L[dir=both,arrowtail=diamond,arrowhead=vee,label=" owns"];
+PS->O[style=dashed,arrowhead=vee,label=" uses"];
+ST->C[dir=back,arrowtail=onormal,style=dashed]; ST->U[dir=back,arrowtail=onormal,style=dashed]; ST->W[dir=back,arrowtail=onormal,style=dashed];
+L->T[dir=both,arrowtail=odiamond,arrowhead=vee,label=" stores 0..*"];
+T->S[arrowhead=vee]; T->M[arrowhead=vee];
+}

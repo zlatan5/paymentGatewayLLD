@@ -13,15 +13,14 @@ import com.payment.strategy.WalletPayment;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 /** Demo. Padhna yahin se shuru karo, phir PaymentService.initiatePayment() par jao. */
 public class Main {
 
-    public static void main(String[] args) throws InterruptedException, ExecutionException {
+    public static void main(String[] args) {
         // Ek line ka log format: time message
         System.setProperty("java.util.logging.SimpleFormatter.format", "%1$tT.%1$tL %5$s%n");
 
@@ -36,23 +35,30 @@ public class Main {
         PaymentService service = new PaymentService(strategies, new TransactionLog(), executor);
 
         try {
-            // Step 3: chaaron requests turant submit. Yahan koi wait nahi hota.
-            List<Future<Transaction>> futures = List.of(
+            // Step 3: saari requests turant submit. Yahan koi wait nahi hota.
+            List<CompletableFuture<Transaction>> payments = List.of(
                     service.initiatePayment(order("ORD-1", "500"), PaymentMethod.UPI),
+                    service.initiatePayment(order("ORD-1", "500"), PaymentMethod.UPI), // user ne do baar Pay dabaya
                     service.initiatePayment(order("ORD-2", "25000"), PaymentMethod.CARD),
                     service.initiatePayment(order("ORD-3", "1200"), PaymentMethod.WALLET),
                     service.initiatePayment(order("ORD-4", "9000"), PaymentMethod.WALLET)); // balance se zyada
 
-            // Step 4: ab result lo. get() tab tak rukta hai jab tak wo payment poora na ho.
-            for (Future<Transaction> future : futures) {
-                Transaction t = future.get();
-                System.out.printf("RESULT %s -> %s%n",
-                        t.getOrderId(), service.getStatus(t.getTransactionId()));
-            }
+            // Step 4: "jab poora ho, tab ye karo". Jo pehle khatam, uska result pehle.
+            // Future.get() hota to hum ORD-1 par ruke rehte, chahe ORD-3 ho chuka ho.
+            CompletableFuture<?>[] printed = payments.stream()
+                    .map(payment -> payment.thenAccept(Main::printResult))
+                    .toArray(CompletableFuture[]::new);
+
+            // Sirf demo ke liye: program band hone se pehle sabka wait
+            CompletableFuture.allOf(printed).join();
         } finally {
             // Step 5: pool band karo, warna program khatam nahi hoga
             executor.shutdown();
         }
+    }
+
+    private static void printResult(Transaction t) {
+        System.out.printf("RESULT %s -> %s txn=%s%n", t.getOrderId(), t.getStatus(), t.getTransactionId());
     }
 
     private static Order order(String orderId, String amount) {
